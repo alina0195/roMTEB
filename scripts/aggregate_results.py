@@ -53,6 +53,7 @@ from romteb.eval_config import (
     OVERALL_EXCLUDE_TASKS,
     REPORT_MACRO_F1,
     RERANKING_RANDOM_BASELINE,
+    RETIRED_TASKS,
     SATURATED_TASKS,
     dataset_of,
     metric_of,
@@ -96,6 +97,8 @@ EXCLUDED_TASKS = {
     "ROFFClassification",
     "RoOffenseSequencesClassification",
     "FBRoOffenseClassification",
+    "RoNLIClassification",
+    "REDv2EmotionClassification",
 }
 
 TASK_RENAME = {
@@ -205,7 +208,7 @@ def _walk_results(
         if is_k8 and isinstance(task_name, str) and task_name.endswith(".k8"):
             task_name = task_name[: -len(".k8")]
         task_name = TASK_RENAME.get(task_name, task_name)
-        if task_name in EXCLUDED_TASKS:
+        if task_name in EXCLUDED_TASKS or task_name in RETIRED_TASKS:
             continue
         model_slug = _extract_model_slug(path, results_dir)
         mtime = path.stat().st_mtime

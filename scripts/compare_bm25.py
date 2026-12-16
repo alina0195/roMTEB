@@ -31,13 +31,14 @@ RETRIEVAL_TASKS = {
     "XQuADRetrieval",
     "RoDTALLawsRetrieval",
     "MQARoCQARetrieval",
-}
-
-RERANKING_TASKS = {
     "JuRoLegalExamRetrieval",
     "WWTBMRoQARetrieval",
     "RoMedQAv2Retrieval",
     "GrileGrammarRetrieval",
+}
+
+RERANKING_TASKS = {
+    "WikipediaRerankingMultilingual",
 }
 
 

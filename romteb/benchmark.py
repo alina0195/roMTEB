@@ -17,7 +17,7 @@ import mteb
 from romteb.tasks.classification import (
     HateSpeechROClassification,
     HistNERoMentionClassification,
-    REDv2EmotionClassification,
+    REDv2EmotionMultilabelClassification,
     RoABSAClassification,
     RoOffenseClassification,
     SaRoCoClassification,
@@ -51,7 +51,7 @@ _CUSTOM_CLASSES = [
     RoABSAClassification,
     RoOffenseClassification,
     HateSpeechROClassification,
-    REDv2EmotionClassification,
+    REDv2EmotionMultilabelClassification,
     SciTechBanROClassification,
     SaRoCoClassification,
     HistNERoMentionClassification,

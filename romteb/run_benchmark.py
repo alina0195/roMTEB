@@ -116,14 +116,22 @@ if _flash_attn_disabled():
     _disable_flash_attn()
 
 
-def _filter_tasks(all_tasks, names):
-    if not names:
-        return all_tasks
-    wanted = set(names)
-    selected = [t for t in all_tasks if getattr(t.metadata, "name", "") in wanted]
-    missing = wanted - {t.metadata.name for t in selected}
-    if missing:
-        print(f"[romteb] tasks not in RoMTEB: {sorted(missing)}", file=sys.stderr)
+def _filter_tasks(all_tasks, names, skip=None):
+    if names:
+        wanted = set(names)
+        selected = [t for t in all_tasks if getattr(t.metadata, "name", "") in wanted]
+        missing = wanted - {t.metadata.name for t in selected}
+        if missing:
+            print(f"[romteb] tasks not in RoMTEB: {sorted(missing)}", file=sys.stderr)
+    else:
+        selected = list(all_tasks)
+    if skip:
+        skipped = {name for name in skip if name}
+        before = {t.metadata.name for t in selected}
+        selected = [t for t in selected if t.metadata.name not in skipped]
+        dropped = sorted(before - {t.metadata.name for t in selected})
+        if dropped:
+            print(f"[romteb] skip_tasks: {dropped}")
     return selected
 
 
@@ -151,6 +159,32 @@ def _relax_nemotron_transformers_pin() -> None:
         nv.transformers_version = "4.51.0"
 
 
+def architecture_context_length(model_name_or_path: str) -> int | None:
+    """Context window from the checkpoint config. Ignores a hardcoded 512 cap."""
+    cfg_path = Path(model_name_or_path) / "config.json"
+    data = None
+    if cfg_path.is_file():
+        try:
+            data = json.loads(cfg_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            data = None
+    if data is None:
+        try:
+            from transformers import AutoConfig
+
+            data = AutoConfig.from_pretrained(
+                model_name_or_path, trust_remote_code=True
+            ).to_dict()
+        except Exception as exc:
+            print(f"[romteb] context length lookup failed: {exc}", file=sys.stderr)
+            return None
+    for key in ("max_position_embeddings", "max_seq_len", "seq_length", "n_positions"):
+        value = data.get(key)
+        if isinstance(value, int) and 8 <= value <= 1_000_000:
+            return int(value)
+    return None
+
+
 def _native_max_seq_length(model) -> int | None:
     inner = getattr(model, "model", model)
     for attr in ("max_seq_length", "max_seq_len"):
@@ -165,12 +199,187 @@ def _native_max_seq_length(model) -> int | None:
     return None
 
 
+def _weight_file(model_name_or_path: str) -> Path | None:
+    local = Path(model_name_or_path)
+    if local.is_dir():
+        for name in ("model.safetensors", "pytorch_model.bin"):
+            candidate = local / name
+            if candidate.is_file():
+                return candidate
+    try:
+        from transformers.utils import cached_file
+    except Exception:
+        return None
+    for name in ("model.safetensors", "pytorch_model.bin"):
+        try:
+            found = cached_file(
+                model_name_or_path,
+                name,
+                _raise_exceptions_for_missing_entries=False,
+                _raise_exceptions_for_connection_errors=False,
+            )
+        except TypeError:
+            found = None
+        if found:
+            return Path(found)
+    return None
+
+
+def _head_tensors(path: Path) -> dict:
+    import torch
+
+    prefix = "head."
+    if path.suffix == ".safetensors":
+        from safetensors import safe_open
+
+        with safe_open(str(path), framework="pt", device="cpu") as handle:
+            return {
+                key[len(prefix) :]: handle.get_tensor(key)
+                for key in handle.keys()
+                if key.startswith(prefix)
+            }
+    blob = torch.load(path, map_location="cpu", weights_only=True)
+    if isinstance(blob, dict) and isinstance(blob.get("state_dict"), dict):
+        blob = blob["state_dict"]
+    return {
+        key[len(prefix) :]: value
+        for key, value in blob.items()
+        if str(key).startswith(prefix)
+    }
+
+
+def _attach_prediction_trunk(auto, model_name_or_path: str | None) -> str:
+    """Use ModernBERT's pretrained dense+activation+LayerNorm, not the vocab decoder.
+
+    Retrieval used to pool ``last_hidden_state`` directly. That state is the
+    input of the masked-LM trunk. On RoModernBERT large BPE 64k the trunk
+    output is far less anisotropic (unrelated-sentence cosine about 0.48
+    versus about 0.93). The previous loader is
+    ``run_benchmark.before_prediction_trunk.py``.
+    """
+    model_type = getattr(getattr(auto, "config", None), "model_type", "")
+    if model_type != "modernbert" or not model_name_or_path:
+        return "encoder"
+    if Path(model_name_or_path).joinpath("config_sentence_transformers.json").is_file():
+        print(
+            "[romteb] sentence-transformers checkpoint; pooling the encoder state as trained"
+        )
+        return "encoder"
+    if getattr(auto, "romteb_prediction_trunk", None) is not None:
+        return "modernbert_prediction_trunk"
+    weight = _weight_file(model_name_or_path)
+    if weight is None:
+        print(f"[romteb] no weight file for the prediction trunk under {model_name_or_path}")
+        return "encoder"
+    tensors = _head_tensors(weight)
+    if "dense.weight" not in tensors:
+        print(f"[romteb] {weight.name} has no head.dense.weight; pooling the encoder state")
+        return "encoder"
+    import torch
+    from transformers.models.modernbert.modeling_modernbert import ModernBertPredictionHead
+
+    head = ModernBertPredictionHead(auto.config)
+    missing, unexpected = head.load_state_dict(tensors, strict=False)
+    if missing:
+        print(f"[romteb] prediction trunk left unloaded, missing {missing}")
+        return "encoder"
+    if unexpected:
+        print(f"[romteb] prediction trunk ignored keys {unexpected}")
+    ref = next(auto.parameters())
+    head.to(device=ref.device, dtype=ref.dtype)
+    auto.add_module("romteb_prediction_trunk", head)
+    print(
+        "[romteb] token states=modernbert prediction trunk "
+        "(dense+activation+layernorm); vocab decoder discarded"
+    )
+    return "modernbert_prediction_trunk"
+
+
+def _wrap_auto_forward(auto) -> None:
+    if getattr(auto, "_romteb_forward_wrapped", False):
+        return
+    orig = auto.forward
+
+    def _forward(*args, **kwargs):
+        kwargs.pop("token_type_ids", None)
+        out = orig(*args, **kwargs)
+        trunk = getattr(auto, "romteb_prediction_trunk", None)
+        hidden = getattr(out, "last_hidden_state", None)
+        if trunk is None or hidden is None:
+            return out
+        out.last_hidden_state = trunk(hidden)
+        return out
+
+    auto.forward = _forward
+    auto._romteb_forward_wrapped = True
+
+
+def _force_pooling(st, pooling: str, max_seq_length: int | None, model_name_or_path: str | None = None):
+    """Replace the SentenceTransformer pooling head and cap the sequence length.
+
+    ``pooling="default"`` leaves whatever the checkpoint declared. ``mean`` and
+    ``cls`` overwrite it so a raw BERT and a ModernBERT export are compared on
+    the same head. ModernBERT token states pass through the pretrained
+    prediction trunk first.
+    """
+    if max_seq_length is not None:
+        st.max_seq_length = int(max_seq_length)
+        tok = getattr(st, "tokenizer", None)
+        if tok is not None:
+            tok.model_max_length = int(max_seq_length)
+            # ModernBERT rejects token_type_ids. RoBERT's are all zeros here.
+            tok.model_input_names = ["input_ids", "attention_mask"]
+        print(f"[romteb] max_seq_length={max_seq_length}")
+    auto = getattr(st[0], "auto_model", None)
+    if auto is not None:
+        _attach_prediction_trunk(auto, model_name_or_path)
+        _wrap_auto_forward(auto)
+    if pooling == "default":
+        names = [m.__class__.__name__ for m in st]
+        print(f"[romteb] pooling=default modules={names}")
+        return
+    from sentence_transformers.models import Pooling
+
+    dim = st[0].get_word_embedding_dimension()
+    head = Pooling(
+        dim,
+        pooling_mode_cls_token=(pooling == "cls"),
+        pooling_mode_mean_tokens=(pooling == "mean"),
+    )
+    replaced = False
+    for name, mod in list(st.named_children()):
+        if isinstance(mod, Pooling):
+            st._modules[name] = head
+            replaced = True
+            break
+    if not replaced:
+        st._modules["1"] = head
+    names = [m.__class__.__name__ for m in st]
+    print(f"[romteb] pooling={pooling} modules={names} dim={dim}")
+
+
+def _attn_implementation(model_name_or_path: str) -> str:
+    """Flash is off; DebertaV2 has no SDPA in this transformers pin."""
+    model_type = ""
+    cfg_path = Path(model_name_or_path) / "config.json"
+    if cfg_path.is_file():
+        try:
+            model_type = str(json.loads(cfg_path.read_text()).get("model_type") or "")
+        except (OSError, json.JSONDecodeError, TypeError):
+            model_type = ""
+    if model_type in {"deberta-v2", "deberta"} or "deberta" in model_name_or_path.lower():
+        return "eager"
+    return "sdpa"
+
+
 def _load_model(
     model_name_or_path: str,
     loader: str,
     *,
     no_flash_attn: bool = False,
     trust_remote_code: bool = True,
+    pooling: str = "default",
+    max_seq_length: int | None = None,
 ):
     """Load a model using the specified loader strategy.
 
@@ -183,7 +392,6 @@ def _load_model(
         return load_bm25_ro()
 
     if no_flash_attn:
-        print("[romteb] flash-attn disabled; using attn_implementation=sdpa")
         _disable_flash_attn()
 
     if loader == "auto" and prefer_mteb_loader(model_name_or_path):
@@ -195,7 +403,9 @@ def _load_model(
 
     st_kwargs: dict = {"trust_remote_code": trust_remote_code}
     if no_flash_attn:
-        st_kwargs["model_kwargs"] = {"attn_implementation": "sdpa"}
+        attn = _attn_implementation(model_name_or_path)
+        print(f"[romteb] flash-attn disabled; using attn_implementation={attn}")
+        st_kwargs["model_kwargs"] = {"attn_implementation": attn}
 
     prompts = prompts_for(model_name_or_path)
     if prompts:
@@ -213,6 +423,7 @@ def _load_model(
     if loader == "st":
         print(f"[romteb] loading via SentenceTransformer({model_name_or_path!r})")
         st = SentenceTransformer(model_name_or_path, **st_kwargs)
+        _force_pooling(st, pooling, max_seq_length, model_name_or_path)
         return SentenceTransformerEncoderWrapper(
             st, model_prompts=prompts or None
         )
@@ -220,6 +431,7 @@ def _load_model(
     try:
         print(f"[romteb] trying SentenceTransformer({model_name_or_path!r}) ...")
         st = SentenceTransformer(model_name_or_path, **st_kwargs)
+        _force_pooling(st, pooling, max_seq_length, model_name_or_path)
         return SentenceTransformerEncoderWrapper(
             st, model_prompts=prompts or None
         )
@@ -304,6 +516,8 @@ def _run_k8_sidecar(
 ) -> None:
     name = getattr(getattr(task, "metadata", None), "name", "")
     if not name or not hasattr(task, "samples_per_label"):
+        return
+    if getattr(task, "multilabel", False):
         return
     if classification_shots(name) == DEFAULT_SAMPLES_PER_LABEL:
         return
@@ -397,16 +611,25 @@ def run_romteb(
     loader: str = "auto",
     no_flash_attn: bool = False,
     skip_k8: bool = False,
+    skip_tasks: list[str] | None = None,
     allow_cpu: bool = False,
     batch_size: int | None = None,
     trust_remote_code: bool = True,
+    pooling: str = "default",
+    max_seq_length: int | None = None,
 ) -> dict:
     _require_gpu(model_name_or_path, allow_cpu)
+    if max_seq_length is None:
+        max_seq_length = architecture_context_length(model_name_or_path)
+        if max_seq_length is not None:
+            print(f"[romteb] context window={max_seq_length} (model max, no 512 cap)")
     model = _load_model(
         model_name_or_path,
         loader,
         no_flash_attn=no_flash_attn,
         trust_remote_code=trust_remote_code,
+        pooling=pooling,
+        max_seq_length=max_seq_length,
     )
     max_len = _native_max_seq_length(model)
     if max_len is not None:
@@ -414,7 +637,7 @@ def run_romteb(
     else:
         print("[romteb] native max_seq_length=unknown")
 
-    task_list = _filter_tasks(ROMTEB_TASKS, tasks)
+    task_list = _filter_tasks(ROMTEB_TASKS, tasks, skip=skip_tasks)
     if not tasks:
         skipped = [
             t.metadata.name

@@ -9,7 +9,9 @@ family and points at the code and CLI paths for each mode.
 - **Encoder**: **frozen**. Always.
 - **Trained head**: a class-weighted logistic-regression probe on the
   extracted vectors (`romteb.eval_config.make_probe`,
-  `class_weight="balanced"`).
+  `class_weight="balanced"`). REDv2 is the exception: seven independent
+  balanced logistic regressions, one per agreed emotion, scored with
+  macro-F1 (`make_multilabel_probe`).
 - **Rationale**: the entire benchmark is designed to score *the
   representation*, not a downstream classifier. Fine-tuning the encoder
   on labelled train data would let a small model win by memorisation

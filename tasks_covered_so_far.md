@@ -6,10 +6,10 @@ and [`docs/reused_mteb_tasks.md`](docs/reused_mteb_tasks.md).
 
 | Category | Task name | Source | Status |
 |---|---|---|---|
-| Classification | `RoABSAClassification` | RoABSA aspect-level | custom |
+| Classification | `RoABSAClassification` | RoABSA aspect-level (`review [sep] aspect`) | custom |
 | Classification | `RoOffenseClassification` | news-ro-offense | custom |
 | Classification | `HateSpeechROClassification` | hate-speech-ro | custom |
-| Classification | `REDv2EmotionClassification` | REDv2 | custom |
+| Classification | `REDv2EmotionMultilabelClassification` | REDv2 | custom |
 | Classification | `SciTechBanROClassification` | ClickbaitSciTechRO xlsx | custom |
 | Classification | `SaRoCoClassification` | SaRoCo | custom |
 | Classification | `HistNERoMentionClassification` | HistNERo span→type | custom |

@@ -60,8 +60,16 @@ def print_stats(name: str, ds: Dataset | DatasetDict, text_keys: list[str] | Non
 def _print_split_stats(label: str, ds: Dataset, text_keys: list[str] | None) -> None:
     print(f"  [{label}] rows={len(ds):,}  columns={ds.column_names}")
     if "label" in ds.column_names:
-        dist = Counter(ds["label"])
-        print(f"    label distribution: {dict(sorted(dist.items()))}")
+        labels = ds["label"]
+        if labels and isinstance(labels[0], list):
+            dist: Counter = Counter()
+            for row in labels:
+                for item in row:
+                    dist[item] += 1
+            print(f"    label hits: {dict(sorted(dist.items()))}")
+        else:
+            dist = Counter(labels)
+            print(f"    label distribution: {dict(sorted(dist.items()))}")
     if text_keys:
         for k in text_keys:
             if k in ds.column_names:

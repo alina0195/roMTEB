@@ -11,6 +11,7 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 from statistics import mean, stdev
+from collections.abc import Iterable
 from typing import Any
 
 from romteb.bm25_ro import LEXICAL_BASELINE_NAMES
@@ -19,6 +20,7 @@ from romteb.eval_config import (
     CATEGORY_PRIMARY_METRIC,
     OVERALL_EXCLUDE_TASKS,
     REPORT_MACRO_F1,
+    RETIRED_TASKS,
     SATURATED_TASKS,
     dataset_of,
     metric_of,
@@ -70,6 +72,26 @@ def _canon_model(name: str) -> str:
 
 def _slug(name: str) -> str:
     return name.replace("/", "__")
+
+
+def _is_local_checkpoint(model: str | None) -> bool:
+    if not model:
+        return False
+    if model.startswith("/"):
+        return True
+    try:
+        return Path(model).exists()
+    except OSError:
+        return False
+
+
+def _matches_result_slug(top: str, wanted: str | None, model: str | None) -> bool:
+    if not wanted:
+        return True
+    if top == wanted or _canon_model(top) == _canon_model(wanted):
+        return True
+    # Local ST dumps land under this stub instead of the filesystem path.
+    return top == "no_model_name__available" and _is_local_checkpoint(model)
 
 
 def _is_lexical(model: str) -> bool:
@@ -144,7 +166,7 @@ def _walk_model_results(
         top = rel.parts[0] if rel.parts else ""
         if top in SKIP_TOP_DIRS or top.startswith("_"):
             continue
-        if wanted and top != wanted and _canon_model(top) != _canon_model(wanted):
+        if not _matches_result_slug(top, wanted, model):
             continue
         data = _load_json(path)
         if data is None:
@@ -156,6 +178,8 @@ def _walk_model_results(
             task_name = task_name[: -len(".k8")]
         if task_name == "RonSTS":
             task_name = "RoSTS"
+        if task_name in RETIRED_TASKS:
+            continue
         mtime = path.stat().st_mtime
         bucket = k8 if is_k8 else chosen
         prev = bucket[top].get(task_name)
@@ -169,11 +193,7 @@ def _walk_model_results(
         raise SystemExit(f"[romteb] no task JSON under {results_dir}{hint}")
 
     if wanted:
-        slugs = [
-            s
-            for s in chosen
-            if s == wanted or _canon_model(s) == _canon_model(wanted)
-        ]
+        slugs = [s for s in chosen if _matches_result_slug(s, wanted, model)]
         if not slugs:
             raise SystemExit(
                 f"[romteb] no results for {model} under {results_dir}"
@@ -265,6 +285,7 @@ def build_summary(
     failed_tasks: list[str] | None = None,
     preset: str | None = None,
     job_id: str | None = None,
+    skip_tasks: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     root = Path(results_dir)
     if not root.exists():
@@ -273,6 +294,12 @@ def build_summary(
     model_id, by_task, k8_by_task, meta = _walk_model_results(
         root, model, allow_empty=bool(failed_tasks)
     )
+    if skip_tasks:
+        omit = set(skip_tasks)
+        by_task = {name: payload for name, payload in by_task.items() if name not in omit}
+        k8_by_task = {
+            name: payload for name, payload in k8_by_task.items() if name not in omit
+        }
     lexical = _is_lexical(model_id)
     failed = list(failed_tasks or [])
     scores: list[dict[str, Any]] = []

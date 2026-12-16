@@ -22,16 +22,16 @@ score.
 | `RoABSAClassification` | Classification | https://huggingface.co/datasets/upb-nlp/RoABSA (`alina0195/romteb-roabsa`) | Romanian |
 | `RoOffenseClassification` | Classification | https://huggingface.co/datasets/readerbench/news-ro-offense (`alina0195/romteb-ro-offense`) | Romanian |
 | `HateSpeechROClassification` | Classification | https://huggingface.co/datasets/readerbench/ro-hate-speech (`alina0195/romteb-hatespeech-ro`) | Romanian |
-| `REDv2EmotionClassification` | Classification | https://github.com/Alegzandra/RED-Romanian-Emotion-Datasets/tree/main/REDv2 (`alina0195/romteb-red-v2-emotion`) | Romanian |
+| `REDv2EmotionMultilabelClassification` | Classification | https://github.com/Alegzandra/RED-Romanian-Emotion-Datasets/tree/main/REDv2 (`alina0195/romteb-red-v2-multilabel`, agreed labels, macro-F1) | Romanian |
 | `SciTechBanROClassification` | Classification | ClickbaitSciTechRO (`alina0195/romteb-scitechbanro`) | Romanian |
 | `SaRoCoClassification` | Classification | SaRoCo (`alina0195/romteb-saroco`) | Romanian |
 | `HistNERoMentionClassification` | Classification | `avramandrei/histnero` (`alina0195/romteb-histnero-mentions`) | Romanian |
-| `RoNLIClassification` | Classification | https://github.com/Eduard6421/RONLI (`alina0195/romteb-ronli`, all 4 classes) | Romanian |
+| `RoNLIClassification` | Classification | https://github.com/Eduard6421/RONLI (`alina0195/romteb-ronli-updated`, all 4 classes; `alina0195/romteb-ronli` is deprecated) | Romanian |
 | `MassiveIntentClassification` | Classification | https://arxiv.org/abs/2204.08582 (`mteb/amazon_massive_intent`) | Romanian (human-translated) |
 | `MassiveScenarioClassification` | Classification | https://arxiv.org/abs/2204.08582 (`mteb/amazon_massive_scenario`) | Romanian (human-translated) |
 | `SIB200Classification` | Classification | https://arxiv.org/abs/2309.07445 (`mteb/sib200`) | Romanian (human-translated) |
 | `RomanianSentimentClassification.v2` | Classification | https://arxiv.org/abs/2009.08712 (`mteb/romanian_sentiment`) | Romanian |
-| `RoNLIPairClassification` | PairClassification | https://github.com/Eduard6421/RONLI (`alina0195/romteb-ronli`, Ent vs Con) | Romanian |
+| `RoNLIPairClassification` | PairClassification | https://github.com/Eduard6421/RONLI (`alina0195/romteb-ronli-updated`, Ent vs Con on original test.json) | Romanian |
 | `RoSTS` | STS | https://huggingface.co/datasets/dumitrescustefan/ro_sts (`alina0195/romteb-ro-sts`) | Romanian (human-translated) |
 | `XQuADRetrieval` | Retrieval | https://huggingface.co/datasets/xquad (`google/xquad`) | Romanian (human-translated) |
 | `RoDTALLawsRetrieval` | Retrieval | RoD-TAL (`alina0195/romteb-rod-tal-retrieval`) | Romanian |

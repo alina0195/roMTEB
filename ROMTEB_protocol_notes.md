@@ -17,22 +17,49 @@ _Status: recommendations, 26 Sep 2026. Based on roMTEB@3ad6c93 (7 Sep 2026), mte
 - Secondary: keep the existing `.k8.json` sidecar for MTEB-comparable numbers. Wrap the model in `mteb.models.cache_wrappers.CachedEmbeddingWrapper` so the sidecar reuses the full-train embeddings (k8 rows are a subset) — near-zero extra cost.
 - Paper figure: learning curve k ∈ {8, 32, 128, full} from one encode → sample-efficiency analysis per model.
 - Variance: replace the 10-draw std with a test-set bootstrap CI (reuse `scripts/bootstrap_ir.py` logic).
-- Imbalance: k-shot trains on balanced samples; full train learns the label prior. Report macro-F1 beside accuracy for imbalanced sets (HateSpeech, RoOffense, RoABSA, REDv2), or make macro-F1 the main score for them.
+- Imbalance: k-shot trains on balanced samples; full train learns the label prior. Report macro-F1 beside accuracy for imbalanced sets (HateSpeech, RoOffense, RoABSA). REDv2 is multi-label and its main score is macro-F1.
 - Caveats to state in paper: scores compress near the ceiling; high-dimensional embeddings get a larger probe (d × C params); not comparable to MTEB-leaderboard numbers for reused tasks (MASSIVE, SIB-200, reviews) → that's what the k8 sidecar is for.
 - Optional stratified cap (e.g. 20k) if a train split is huge; JMTEB used none.
 
 ## 2. Pair classification
 
-**RoNLI label bug (found 26 Sep 2026).**
+**RoNLI: `alina0195/romteb-ronli` is deprecated and wrong (Nov 2026).**
+
+Do not load `alina0195/romteb-ronli`. That Hub copy mixed `train_easy` /
+`train_hard` / curriculum files into train (128,546 rows instead of 55,102),
+dropped Unrelated, mapped labels as if RoNLI were 3-class MNLI, and replaced
+the original 3,000-pair test with 244 pairs. Fine-tuning on it leaked 98% of
+dev pairs into train and produced identical 0.676 test accuracy across models.
+
+Canonical dataset: **`alina0195/romteb-ronli-updated`**, original splits from
+`Eduard6421/RONLI@fd75ce0`:
+
+| split | pairs | annotation |
+|---|---|---|
+| train | 55,102 | distant supervision |
+| validation | 3,059 | manual (dev / early stopping) |
+| test | 3,000 | manual (report only here) |
+
+Labels: 0 Contrastive, 1 Entailment, 2 Consequence, 3 Unrelated.
+
+**Two frozen tasks, scored differently:**
+
+- `RoNLIPairClassification` (category Perechi): no probe. Embed sentence1 and
+  sentence2 separately, rank pairs by cosine, report AP. Binary XNLI-style:
+  keep Entailment vs Contrastive on `test.json` only (96 / 74).
+- `RoNLIClassification` (category Clasificare): SentEval probe. Embed both
+  sentences, train logistic regression on `[u, v, |u−v|, u·v]` using the
+  full 4-class train split, score macro-F1 on `test.json` (3,000 pairs).
+
+They share `TASK_DATASET="RoNLI"`, so domain/dataset means do not double-count.
+Type-macro still sees both (Classification and PairClassification).
+
+Older protocol note (26 Sep 2026), kept for history:
 - Upstream RONLI ids, per `corpus/NLI_extractor.py` @ fd75ce0: 0 = Contrastive, 1 = Entailment, 2 = Consequence, 3 = Unrelated (random pairs); confirmed by `word_to_class` in `dataset/generate_datasets/check_outputs.py`.
 - The old `prep_ronli.py` assumed 0 = entailment, 1 = neutral, 2 = contradiction and silently dropped id 3. The task therefore scored contrast (as "positive") against reasoning, with the reasoning side undersampled. The "92.8% contradiction" that motivated rebalancing was really reasoning.
 - Old GitHub fallback also globbed `train_easy/hard/curriculum*`, `old_validation.json` and a second `validation.json` into the splits.
-- Fix:
-  - Keep the upstream ids.
-  - Test = validation ∪ test, deduplicated: 103 duplicate pairs merged, 29 label conflicts dropped.
-  - Binary entailment vs contrast gives 162 / 141 = 303 test pairs, with no rebalancing.
-  - Train pushed verbatim.
-  - License corrected to CC BY-NC-SA 4.0.
+- An intermediate fix merged validation ∪ test. That merge is **not** used in
+  `romteb-ronli-updated`; validation stays validation.
 - RoNLI is now used by two tasks from the same Hub dataset:
   - `RoNLIPairClassification`: Entailment vs Contrastive, cosine max_ap, no probe.
   - `RoNLIClassification`: all 4 classes, SentEval-style probe on [u, v, |u−v|, u·v], full train, macro-F1.

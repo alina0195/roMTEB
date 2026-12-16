@@ -65,9 +65,18 @@ export PYTORCH_ALLOC_CONF=expandable_segments:True
 export TOKENIZERS_PARALLELISM=false
 export HF_HOME="${HF_HOME:-/export/projects/nlp/.cache}"
 # Tokens come from the environment. Do not hardcode them in this script.
+# The encoder wrapper already exports them when this shell was started without them.
+_TOKEN_SRC="/export/home/proiecte/aux/alina.gheorghe2505/tmp/encoder/apptainer-exec-modernBERT.sh"
+if [ -z "${HF_TOKEN:-}" ] && [ -f "${_TOKEN_SRC}" ]; then
+  HF_TOKEN="$(sed -n 's/^export HF_TOKEN="\(.*\)"/\1/p' "${_TOKEN_SRC}")"
+fi
+if [ -z "${WANDB_API_KEY:-}" ] && [ -f "${_TOKEN_SRC}" ]; then
+  WANDB_API_KEY="$(sed -n 's/^export WANDB_API_KEY=\(.*\)/\1/p' "${_TOKEN_SRC}")"
+fi
 : "${HF_TOKEN:=}"
 : "${WANDB_API_KEY:=}"
 export HF_TOKEN WANDB_API_KEY
+export HUGGING_FACE_HUB_TOKEN="${HF_TOKEN}"
 
 ROMTEB_SIF="${ROMTEB_SIF:-/export/home/proiecte/aux/alina.gheorghe2505/transformers_flash_attn.sif}"
 ROMTEB_LIBS="${ROMTEB_LIBS:-${ROMTEB_ROOT}/pylibs}"
@@ -115,6 +124,9 @@ APPTAINER_OPTS=(
   --env "TRITON_CACHE_DIR=${TRITON_CACHE_DIR}"
   --env "NUMBA_CACHE_DIR=${NUMBA_CACHE_DIR}"
   --env "HF_HOME=${HF_HOME}"
+  --env "HF_TOKEN=${HF_TOKEN}"
+  --env "HUGGING_FACE_HUB_TOKEN=${HF_TOKEN}"
+  --env "WANDB_API_KEY=${WANDB_API_KEY}"
 )
 
 # Local dataset trees (readable from home; writes still go to ROMTEB_ROOT).

@@ -1,6 +1,6 @@
 """RoNLI 4-class classification with a SentEval-style pair probe.
 
-Same Hub dataset as RoNLIPairClassification (alina0195/romteb-ronli), but all
+Same Hub dataset as RoNLIPairClassification (alina0195/romteb-ronli-updated), but all
 four upstream classes are kept:
 
     0 Contrastive, 1 Entailment, 2 Consequence, 3 Unrelated
@@ -21,9 +21,8 @@ protocol and the k8 sidecar apply unchanged.
 
 Train = upstream train.json (55,102 pairs, distant supervision, labels from
 discourse markers that were stripped from the text). Test = upstream
-validation + test, deduplicated (5,898 pairs). Both splits are heavily
-imbalanced (Contrastive + Entailment are ~5% of test), so the main score is
-macro-F1.
+test.json (3,000 pairs). Both splits are heavily imbalanced (Contrastive +
+Entailment are ~6% of test), so the main score is macro-F1.
 """
 
 from __future__ import annotations
@@ -35,11 +34,12 @@ import numpy as np
 from mteb import TaskMetadata
 from mteb._create_dataloaders import create_dataloader
 from mteb.abstasks import AbsTaskClassification
+from sklearn.base import clone
 
 from romteb.data_prep._common import read_revision
 
 
-_HF_PATH = "alina0195/romteb-ronli"
+_HF_PATH = "alina0195/romteb-ronli-updated"
 
 
 def _to_numpy(emb: Any) -> np.ndarray:
@@ -79,8 +79,8 @@ class RoNLIClassification(AbsTaskClassification):
             "Contrastive, Entailment, Consequence, Unrelated. Premise and "
             "hypothesis are embedded separately; a logistic-regression probe is "
             "trained on [u, v, |u-v|, u*v]. Train is the distantly supervised "
-            "RONLI train split; test is the manually annotated validation + "
-            "test files, deduplicated. Main score: macro-F1."
+            "RONLI train split; test is the original 3,000-pair test.json. "
+            "Main score: macro-F1."
         ),
         reference="https://github.com/Eduard6421/RONLI",
         dataset={"path": _HF_PATH, "revision": read_revision(_HF_PATH)},
@@ -158,48 +158,45 @@ class RoNLIClassification(AbsTaskClassification):
         hf_subset: str,
         prediction_folder=None,
         num_proc: int | None = None,
-        timer,
         **kwargs: Any,
     ):
+        # MTEB 2.12 evaluate() does not pass ``timer``. Pair features are
+        # encoded here; sklearn is fit on those vectors, not on raw text.
         train_split = data_split[self.train_split]
         eval_split = data_split[hf_split]
 
-        # Which train rows each experiment uses (all rows under the full-train protocol).
-        sim_idxs = None
+        idxs = None
         all_selected: list[list[int]] = []
         for i in range(self.n_experiments):
-            _, sim_idxs, selected = self._undersample_data(train_split, i, sim_idxs)
+            _, idxs, selected = self._undersample_data(train_split, i, idxs)
             all_selected.append(selected)
         union = sorted(set().union(*all_selected))
         pos = {orig: p for p, orig in enumerate(union)}
 
-        with timer("Encoding training pairs", split=hf_split, subset=hf_subset):
-            train_feats = self._pair_embed(
-                model, train_split.select(union),
-                hf_split=self.train_split, hf_subset=hf_subset,
-                encode_kwargs=encode_kwargs, num_proc=num_proc,
-            )
-        with timer("Encoding test pairs", split=hf_split, subset=hf_subset):
-            test_feats = self._pair_embed(
-                model, eval_split,
-                hf_split=hf_split, hf_subset=hf_subset,
-                encode_kwargs=encode_kwargs, num_proc=num_proc,
-            )
+        train_feats = self._pair_embed(
+            model, train_split.select(union),
+            hf_split=self.train_split, hf_subset=hf_subset,
+            encode_kwargs=encode_kwargs, num_proc=num_proc,
+        )
+        test_feats = self._pair_embed(
+            model, eval_split,
+            hf_split=hf_split, hf_subset=hf_subset,
+            encode_kwargs=encode_kwargs, num_proc=num_proc,
+        )
+        y_test = np.asarray(eval_split[self.label_column_name])
 
         scores, all_predictions = [], []
-        with timer("Scoring", split=hf_split, subset=hf_subset):
-            for i in range(self.n_experiments):
-                rows = [pos[j] for j in all_selected[i]]
-                scores_exp, predictions = self._run_experiment(
-                    train_split.select(all_selected[i]),
-                    eval_split,
-                    train_feats[rows],
-                    test_feats,
-                    timer=timer,
-                )
-                scores.append(scores_exp)
-                if prediction_folder:
-                    all_predictions.append(predictions)
+        for i in range(self.n_experiments):
+            rows = [pos[j] for j in all_selected[i]]
+            y_train = np.asarray(
+                train_split.select(all_selected[i])[self.label_column_name]
+            )
+            clf = clone(self.evaluator_model)
+            clf.fit(train_feats[rows], y_train)
+            y_pred = np.asarray(clf.predict(test_feats))
+            scores.append(self._calculate_scores(y_test, y_pred))
+            if prediction_folder:
+                all_predictions.append(y_pred.tolist())
 
         if prediction_folder:
             self._save_task_predictions(

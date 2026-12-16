@@ -18,9 +18,10 @@ class RoABSAClassification(AbsTaskClassification):
         name="RoABSAClassification",
         description=(
             "Aspect-level sentiment on Romanian product reviews (RoABSA). "
-            "Each example concatenates the aspect and the review "
-            "('Entitate: {aspect}\\n{body}'); a frozen embedder plus "
-            "logistic regression predicts polarity towards that entity."
+            "Each example is '{review} [sep] {aspect}', labeled with that "
+            "aspect's polarity. A review with several aspects becomes one "
+            "row per aspect. A frozen embedder plus logistic regression "
+            "predicts negative / neutral / positive."
         ),
         reference="https://huggingface.co/datasets/upb-nlp/RoABSA",
         dataset={"path": _HF_PATH, "revision": read_revision(_HF_PATH)},

@@ -56,6 +56,28 @@ MODEL_PROMPTS: dict[str, dict[str, str]] = {
     # so the wrapper skips instructions unless we pass a query prompt.
     "BAAI/bge-multilingual-gemma2": {QUERY: BGE_GEMMA2_QUERY_PROMPT},
     "romteb/bm25s-ro": {},
+    # Phase-3 large comparison (results/phase3_large). Empty prefixes, identical
+    # for RoBERT-large and every RoModernBERT export. Mean pooling is forced
+    # separately (--pooling mean); these entries only pin the prefix.
+    "readerbench/RoBERT-large": {},
+    "readerbench/RoBERT-base": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/fwonly": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/bpe32k_fwonly": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/optA": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/optC": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/base_p3_fwonly": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/wwm_p3_fwonly": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/wwm_p3_fwonly_mlm15": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/large_wwm_p3_mlm15": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/large_wwm_p3_optA_mlm15": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/large_wwm_p3_optC_mlm15": {},
+    "EuroBERT/EuroBERT-610m": {},
+    "jhu-clsp/mmBERT-base": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/robert_tok_stage3_fwonly": {},
+    "/export/projects/nlp/users/alina_gheorghe/deberta-v3-checkpoints/deberta-v3-large/hf-discriminator": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/contrastive_msmarco/romodernbert-large-phaseA-WMM-15/final": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/contrastive_msmarco/deberta-v3-ro/final": {},
+    "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/contrastive_msmarco/robert-large/final": {},
 }
 
 # Globs applied after exact matches.

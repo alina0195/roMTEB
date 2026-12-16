@@ -77,6 +77,12 @@ def _parser() -> argparse.ArgumentParser:
         help="Do not run the samples_per_label=8 classification sidecar.",
     )
     parser.add_argument(
+        "--skip_tasks",
+        nargs="+",
+        default=None,
+        help="Task names to omit (e.g. RoNLIClassification RoNLIPairClassification).",
+    )
+    parser.add_argument(
         "--allow_cpu",
         action="store_true",
         help=(
@@ -99,6 +105,18 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         default=None,
         help="Encode batch size (MTEB default 32). Use 1–4 for 8B+/12B OOM retries.",
+    )
+    parser.add_argument(
+        "--pooling",
+        choices=["default", "mean", "cls"],
+        default="default",
+        help="SentenceTransformer pooling. 'mean' overwrites a CLS head.",
+    )
+    parser.add_argument(
+        "--max_seq_length",
+        type=int,
+        default=None,
+        help="Truncate inputs to this many tokens (SentenceTransformer).",
     )
     return parser
 
@@ -156,9 +174,12 @@ def main(argv: list[str] | None = None) -> int:
         loader=args.loader,
         no_flash_attn=args.no_flash_attn or _flash_attn_disabled(),
         skip_k8=args.skip_k8,
+        skip_tasks=args.skip_tasks,
         allow_cpu=args.allow_cpu,
         batch_size=args.batch_size,
         trust_remote_code=not args.no_trust_remote_code,
+        pooling=args.pooling,
+        max_seq_length=args.max_seq_length,
     )
     failed = list(result.get("failed_tasks") or [])
     write_summary(

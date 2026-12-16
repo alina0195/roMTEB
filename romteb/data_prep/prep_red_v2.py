@@ -1,21 +1,25 @@
-"""Prepare REDv2 as a single-label classification dataset for RoMTEB.
+"""Prepare REDv2 as a multi-label emotion dataset for RoMTEB.
 
-REDv2 is multi-label. RoMTEB classification tasks currently rely on
-single-label `AbsTaskClassification`, so we project each example to one
-"dominant" label by taking the unique argmax of `sum_labels`.
-Tied maxima are dropped to avoid ambiguous supervision.
+The authors' classification setting (RED README) uses ``agreed_labels``:
+a bit is 1 only when at least two of the three annotators marked that
+emotion. Each example keeps the list of agreed emotion ids. Ties are
+kept. Nothing is collapsed to a single argmax.
+
+Order: sadness, surprise, fear, anger, neutral, trust, joy.
 """
 
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 from romteb._hf_datasets import DatasetDict, load_dataset
 
 from romteb.data_prep._common import print_stats, push_to_hub
 
 
-TARGET_REPO = "alina0195/romteb-red-v2-emotion"
+TARGET_REPO = "alina0195/romteb-red-v2-multilabel"
+LOCAL_DIR = Path(__file__).resolve().parents[2] / "data" / "red_v2_multilabel"
 RED_LABELS = [
     "sadness",
     "surprise",
@@ -32,28 +36,21 @@ SOURCE_FILES = {
 }
 
 
-def _dominant_label(sum_labels: list[int]) -> int | None:
-    if not sum_labels:
+def agreed_ids(agreed_labels) -> list[int] | None:
+    if not isinstance(agreed_labels, list) or len(agreed_labels) != len(RED_LABELS):
         return None
-    max_val = max(sum_labels)
-    if max_val <= 0:
-        return None
-    winners = [i for i, v in enumerate(sum_labels) if v == max_val]
-    if len(winners) != 1:
-        return None
-    return winners[0]
+    return [i for i, value in enumerate(agreed_labels) if int(value) == 1]
 
 
 def _normalize_split(split):
     def _map_row(row):
         text = (row.get("text") or "").strip()
-        label_idx = _dominant_label(list(row.get("sum_labels") or []))
-        label_name = RED_LABELS[label_idx] if label_idx is not None else None
-        return {"text": text, "label": label_idx, "label_name": label_name}
+        label = agreed_ids(row.get("agreed_labels")) or []
+        return {"text": text, "label": label}
 
     mapped = split.map(_map_row)
-    mapped = mapped.filter(lambda r: bool(r["text"]) and r["label"] is not None)
-    keep_cols = {"text", "label", "label_name"}
+    mapped = mapped.filter(lambda row: bool(row["text"]) and bool(row["label"]))
+    keep_cols = {"text", "label"}
     drop_cols = [c for c in mapped.column_names if c not in keep_cols]
     if drop_cols:
         mapped = mapped.remove_columns(drop_cols)
@@ -68,12 +65,27 @@ def main():
     raw = load_dataset("json", data_files=SOURCE_FILES)
     out = DatasetDict({split: _normalize_split(ds) for split, ds in raw.items()})
 
-    print_stats("REDv2EmotionClassification", out, text_keys=["text"])
+    print_stats("REDv2EmotionMultilabelClassification", out, text_keys=["text"])
     print(f"Labels: {dict(enumerate(RED_LABELS))}")
+    print("Target: agreed_labels (1 iff at least 2 of 3 annotators).")
+
+    LOCAL_DIR.mkdir(parents=True, exist_ok=True)
+    for split, part in out.items():
+        part.to_json(LOCAL_DIR / f"{split}.jsonl")
+    print(f"Wrote {LOCAL_DIR}")
 
     if args.dry_run:
         return
-    sha = push_to_hub(out, TARGET_REPO, commit_message="Initial RoMTEB REDv2 upload")
+    try:
+        sha = push_to_hub(
+            out,
+            TARGET_REPO,
+            commit_message="REDv2 multi-label agreed emotions",
+        )
+    except Exception as exc:
+        print(f"Hub upload skipped: {exc}")
+        print("The task reads the local jsonl files until a revision is pinned.")
+        return
     print(f"\nPin: revision = {sha!r}")
 
 

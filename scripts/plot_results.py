@@ -59,11 +59,12 @@ SKIP_TASK_TYPES = {"Clustering", "Summarization"}
 # plots. The four MCQ-as-retrieval variants were removed from the benchmark in
 # Sep 2026 (`docs/task_audit.md`); listed here so that regenerating plots from
 # an archived `results/` tree stays consistent with the current policy.
-SKIP_TASKS = {
-    "JuRoLegalExamRetrieval",
-    "WWTBMRoQARetrieval",
-    "RoMedQAv2Retrieval",
-    "GrileGrammarRetrieval",
+# Full-option-bank MCQ retrieval variants were removed from the benchmark.
+# The official MCQ tasks (JuRo / WWTBM / RoMedQA / GRILE) are Retrieval now
+# and stay in the per-task plots. JuRo is still hidden via AUDIT_EXCLUDED_TASKS
+# because every model sits on the random baseline.
+SKIP_TASKS: set[str] = {
+    "RoNLIClassification",
 }
 
 # Tasks kept in per-task tables (for transparency) but hidden from

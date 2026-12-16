@@ -70,6 +70,15 @@ def make_probe() -> LogisticRegression:
     """Probe for the full-train protocol (a fresh instance per task)."""
     return LogisticRegression(max_iter=1000, class_weight="balanced")
 
+
+def make_multilabel_probe():
+    """One balanced logistic regression per label. The encoder stays frozen."""
+    from sklearn.multioutput import MultiOutputClassifier
+
+    return MultiOutputClassifier(
+        LogisticRegression(max_iter=1000, class_weight="balanced", random_state=42)
+    )
+
 # Rationale lives in docs/evaluation_protocol.md.
 CLASSIFICATION_SHOTS: dict[str, int] = {
     # Coarse document labels (binary / few-class).
@@ -82,13 +91,10 @@ CLASSIFICATION_SHOTS: dict[str, int] = {
     "MassiveScenarioClassification": 8,
     # Fine-grained multi-class.
     "RoOffenseClassification": 16,          # 5 offense classes
-    "REDv2EmotionClassification": 16,       # 7 emotions (projected from multi-label)
     "SciTechBanROClassification": 16,       # sci/tech news labels
     "HistNERoMentionClassification": 16,    # 5 types, span-conditioned
-    # Aspect-level: 3 polarities × 15 closed aspects, 1–3 aspects/review typical.
-    # 8/class = 24 shots — too few distinct aspects. Neutral is rare in train
-    # (~9 rows), so the probe still caps at the available count for that class.
-    # Macro-F1 is reported beside accuracy because of that imbalance.
+    # One row per aspect ("{review} [sep] {aspect}"). Neutral is the
+    # minority class (224 / 7,868 train). Macro-F1 is reported beside accuracy.
     "RoABSAClassification": 32,
 }
 
@@ -116,7 +122,7 @@ TASK_REPORTING_DOMAIN: dict[str, str] = {
     "HistNERoMentionClassification": "News",
     "HateSpeechROClassification": "Social",
     "SaRoCoClassification": "Social",
-    "REDv2EmotionClassification": "Social",
+    "REDv2EmotionMultilabelClassification": "Social",
     "MassiveIntentClassification": "Spoken",
     "MassiveScenarioClassification": "Spoken",
     # Culture / encyclopaedic QA
@@ -184,7 +190,7 @@ TASK_DATASET: dict[str, str] = {
     "MassiveIntentClassification": "MASSIVE",
     "MassiveScenarioClassification": "MASSIVE",
     "RoOffenseClassification": "RoOffense",
-    "REDv2EmotionClassification": "REDv2",
+    "REDv2EmotionMultilabelClassification": "REDv2",
     "SciTechBanROClassification": "SciTechBanRO",
     "HistNERoMentionClassification": "HistNERo",
     "RoABSAClassification": "RoABSA",
@@ -220,11 +226,15 @@ CATEGORY_PRIMARY_METRIC: dict[str, str] = {
     "Summarization": "cosine_spearman",
 }
 
+# Single-label REDv2 JSON is leftover from the argmax projection. It is not a task.
+RETIRED_TASKS: frozenset[str] = frozenset({"REDv2EmotionClassification"})
+
 # Single-gold MCQ: accuracy@1 (Recall@1) is the exam metric. RoMedQA is the
 # only multi-relevant pool, so it keeps MAP. Type-macro uses the majority
 # metric inside the category (accuracy@1 after JuRo is Overall-excluded);
 # category ranking uses Borda so MAP still votes.
 TASK_PRIMARY_METRIC: dict[str, str] = {
+    "REDv2EmotionMultilabelClassification": "f1",
     "JuRoLegalExamRetrieval": "accuracy",
     "WWTBMRoQARetrieval": "accuracy",
     "GrileGrammarRetrieval": "accuracy",
@@ -295,11 +305,16 @@ def apply_eval_config(tasks: Iterable[Any]) -> list[Any]:
         name = getattr(getattr(task, "metadata", None), "name", None)
         if name and hasattr(task, "samples_per_label"):
             task.samples_per_label = classification_shots(name)
+            multilabel = bool(getattr(task, "multilabel", False))
             if override is None:
                 task.n_experiments = 1
-                task.evaluator_model = make_probe()
+                task.evaluator_model = make_multilabel_probe() if multilabel else make_probe()
             else:
                 task.n_experiments = N_EXPERIMENTS
-                task.evaluator_model = LogisticRegression(max_iter=100)
+                task.evaluator_model = (
+                    make_multilabel_probe()
+                    if multilabel
+                    else LogisticRegression(max_iter=100)
+                )
         out.append(task)
     return out

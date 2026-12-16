@@ -164,7 +164,7 @@ def cmd_pair(args: argparse.Namespace) -> int:
     InputExample = deps["InputExample"]
     losses = deps["losses"]
 
-    hf_path = "alina0195/romteb-ronli"
+    hf_path = "alina0195/romteb-ronli-updated"
     revision = _read_revision(hf_path)
     train = _load_split(hf_path, args.split, revision)
 

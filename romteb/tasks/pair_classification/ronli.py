@@ -8,7 +8,7 @@ from mteb.abstasks import AbsTaskPairClassification
 from romteb.data_prep._common import read_revision
 
 
-_HF_PATH = "alina0195/romteb-ronli"
+_HF_PATH = "alina0195/romteb-ronli-updated"
 
 # Upstream RONLI word_to_class: Contrastive 0, Entailment 1, Consequence 2, Unrelated 3.
 CONTRASTIVE, ENTAILMENT, CONSEQUENCE, UNRELATED = 0, 1, 2, 3
@@ -21,10 +21,9 @@ class RoNLIPairClassification(AbsTaskPairClassification):
             "Romanian NLI (RoNLI, Poesina et al., ACL 2024): Entailment vs "
             "Contrastive (contradiction), following the MTEB XNLI convention of "
             "dropping the other classes. Consequence and Unrelated pairs "
-            "are excluded. Test is the union of the manually annotated RONLI "
-            "validation and test files, deduplicated, with no rebalancing "
-            "(162 Entailment / 141 Contrastive). See "
-            "romteb/data_prep/prep_ronli.py."
+            "are excluded. Test is the original RONLI test.json (96 Entailment / "
+            "74 Contrastive). Frozen scoring is cosine AP; no classifier is "
+            "trained. See romteb/data_prep/prep_ronli.py."
         ),
         reference="https://github.com/Eduard6421/RONLI",
         dataset={"path": _HF_PATH, "revision": read_revision(_HF_PATH)},

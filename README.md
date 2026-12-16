@@ -12,7 +12,8 @@ rows. Clustering is in the catalog but skipped by the default protocol.
 The encoder is **frozen** by default. Classification is the one place
 something gets trained on top of the frozen vectors: a class-weighted
 logistic regression probe on the full train split (the old 8-shot ×
-10-draw protocol is kept as a `k8` sidecar). For STS and pair
+10-draw protocol is kept as a `k8` sidecar). REDv2 is multi-label:
+one balanced logistic regression per emotion, scored with macro-F1. For STS and pair
 classification we also publish a **fine-tuned** row (`_ft` variant)
 alongside the frozen one so the frozen→fine-tuned delta is visible on
 the leaderboard; retrieval, reranking and bitext mining stay
@@ -26,7 +27,7 @@ frozen-only. Details in
 | Classification | `RoABSAClassification` | `upb-nlp/RoABSA` (aspect-level) | CC-BY-4.0 |
 | Classification | `RoOffenseClassification` | `readerbench/news-ro-offense` | CC-BY-4.0 |
 | Classification | `HateSpeechROClassification` | `readerbench/ro-hate-speech` | CC-BY-NC-4.0 |
-| Classification | `REDv2EmotionClassification` | REDv2 | CC-BY-4.0 |
+| Classification | `REDv2EmotionMultilabelClassification` | REDv2 (agreed multi-label, macro-F1) | CC-BY-4.0 |
 | Classification | `SciTechBanROClassification` | ClickbaitSciTechRO | not specified |
 | Classification | `SaRoCoClassification` | SaRoCo | not specified |
 | Classification | `HistNERoMentionClassification` | `avramandrei/histnero` | MIT |
@@ -52,12 +53,20 @@ frozen-only. Details in
 | BitextMining | `Tatoeba` (ron) | MTEB | inherits |
 | BitextMining | `IWSLT2017BitextMining` (en-ro) | MTEB | inherits |
 
-`RoABSAClassification` is aspect-level (`Entitate: {aspect}` plus the
-review), not document polarity. `HistNERoMentionClassification` types a
+`RoABSAClassification` is aspect-level: `{review} [sep] {aspect}` labeled
+with that aspect's polarity. A review with several aspects becomes several
+rows (train 7,868 / test 1,693). Test uses annotator 22 only.
+`HistNERoMentionClassification` types a
 gold span; it is not IOB NER.
 
-RoNLI shows up twice on purpose. `RoNLIPairClassification` is the MTEB
-XNLI-style binary probe (Entailment vs Contrastive, cosine AP).
+RoNLI shows up twice on purpose. Load **`alina0195/romteb-ronli-updated`**
+(original train 55,102 / validation 3,059 / test 3,000, 4 classes).
+**`alina0195/romteb-ronli` is deprecated and wrong**: it mixed curriculum
+files into train, dropped Unrelated, and replaced the 3,000-pair test
+with 244 pairs.
+
+`RoNLIPairClassification` is the MTEB XNLI-style binary probe
+(Entailment vs Contrastive on `test.json`, cosine AP, no training).
 `RoNLIClassification` keeps all four upstream classes (Contrastive,
 Entailment, Consequence, Unrelated); premise and hypothesis are
 embedded separately and a logistic-regression probe is trained on the

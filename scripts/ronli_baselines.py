@@ -29,7 +29,7 @@ import numpy as np
 
 from romteb.data_prep._common import read_revision
 
-_HF_PATH = "alina0195/romteb-ronli"
+_HF_PATH = "alina0195/romteb-ronli-updated"
 CONTRASTIVE, ENTAILMENT = 0, 1
 
 # Everyday Romanian negation markers. Lower-cased match.
