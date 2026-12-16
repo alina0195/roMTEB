@@ -14,7 +14,12 @@ Git remote is `git@github.com:alina0195/roMTEB.git`.
 **Proposal for dataset prep:** keep the local REDv2 / RoABSA / RoNLI pipelines.
 They match the protocol notes on `main` more closely than the older prep still on `origin/main`.
 
-**Proposal for evaluation extras** (pooling, context window, ModernBERT prediction trunk): treat as an explicit protocol decision, not mixed blindly with dataset-prep merges.
+**Decision for evaluation extras (item 3, 17 Dec 2026):** follow **MTEB**.
+Official runs use the checkpoint’s SentenceTransformer pooling and
+`max_seq_length`. They pool `last_hidden_state`. They do **not** force
+mean/CLS, do **not** raise length to `max_position_embeddings`, and do
+**not** wrap ModernBERT’s MLM prediction trunk. `--pooling` / `--max_seq_length`
+remain optional ablations only.
 
 ---
 
@@ -54,9 +59,8 @@ Classification probe on both sides is already full-train, `n_experiments=1`, cla
 Local additions:
 
 - Multi-label probe: `MultiOutputClassifier` of balanced LRs; primary metric **macro-F1** for REDv2.
-- `--pooling {default,mean,cls}` and `--max_seq_length`; default max length is the model’s context window (no 512 cap).
-- For raw ModernBERT (not a Sentence-Transformers checkpoint): pool **prediction trunk** (`head.dense` + activation + LayerNorm), not raw `last_hidden_state`. Previous loader kept as `run_benchmark.before_prediction_trunk.py`.
-- `--skip_tasks`, Deberta `eager` attention, lab model prompt stubs.
+- `--skip_tasks`, Deberta `eager` attention when flash-attn is off (loader compatibility).
+- `--pooling` / `--max_seq_length` CLI flags exist for ablations; **defaults match MTEB** (checkpoint pooling and length; no prediction trunk).
 
 ---
 
@@ -138,11 +142,11 @@ Pins are from `romteb/tasks/_revisions.json` on `local/prep-and-eval-updates`. R
 | `RoABSAClassification` | Frozen embed `{review} [sep] {aspect}` → 3-way polarity LR | Full train aspect rows (~7,868) | [`alina0195/romteb-roabsa`](https://huggingface.co/datasets/alina0195/romteb-roabsa) @ `fc8a5e542a9dfe9941ec89e69b5f7320badbbf67` | Same repo old pin `0832feb4…` (Entitate: prefix). Extra Hub copy [`alina0195/roabsa`](https://huggingface.co/datasets/alina0195/roabsa) is unused by code — **candidate delete**. |
 | `RoOffenseClassification` | Frozen comment embed → 5-class LR | Full train | [`alina0195/romteb-ro-offense`](https://huggingface.co/datasets/alina0195/romteb-ro-offense) @ `7ff082c5…` | — |
 | `HateSpeechROClassification` | Frozen → binary/hate LR | Full train | [`alina0195/romteb-hatespeech-ro`](https://huggingface.co/datasets/alina0195/romteb-hatespeech-ro) @ `98ff6916…` | — |
-| `REDv2EmotionMultilabelClassification` | Frozen tweet embed → 7 independent balanced LRs on **agreed** emotions; tweet may have several labels; score does not require the whole set to match | Full train (rows with ≥1 agreed emotion) | [`alina0195/romteb-red-v2-multilabel`](https://huggingface.co/datasets/alina0195/romteb-red-v2-multilabel) @ `93600b49246ce808ebdfece5ab01de333a5b3c38` | [`alina0195/romteb-red-v2-emotion`](https://huggingface.co/datasets/alina0195/romteb-red-v2-emotion) @ `0e18a2e4…` — **argmax single-label, delete after confirming no old runs need it** |
+| `REDv2EmotionMultilabelClassification` | Frozen tweet embed → 7 independent balanced LRs on **agreed** emotions; tweet may have several labels; score does not require the whole set to match | Full train (rows with ≥1 agreed emotion) | [`alina0195/romteb-red-v2-multilabel`](https://huggingface.co/datasets/alina0195/romteb-red-v2-multilabel) @ `93600b49246ce808ebdfece5ab01de333a5b3c38` | `alina0195/romteb-red-v2-emotion` (argmax single-label; unpin done, Hub delete pending login) |
 | `SciTechBanROClassification` | Frozen → news-label LR | Full train | [`alina0195/romteb-scitechbanro`](https://huggingface.co/datasets/alina0195/romteb-scitechbanro) @ `9505ec37…` | — |
 | `SaRoCoClassification` | Frozen → sarcasm/related LR | Full train | [`alina0195/romteb-saroco`](https://huggingface.co/datasets/alina0195/romteb-saroco) @ `cebc980e…` | — |
 | `HistNERoMentionClassification` | Frozen `Mențiune: {span}\\nContext: {sentence}` → PERS/ORG/LOC/PROD/DATE LR. **Not IOB NER.** | Full train | [`alina0195/romteb-histnero-mentions`](https://huggingface.co/datasets/alina0195/romteb-histnero-mentions) @ `6770b7b5…` | — |
-| `RoNLIClassification` | Embed premise and hypothesis **separately**; LR on SentEval `[u, v, \|u-v\|, u*v]` (env `ROMTEB_RONLI_PROBE=3part` drops the product). 4 classes. Macro-F1. | Full original **train.json** (55,102). Validation is **not** scored and is **not** merged into test. | [`alina0195/romteb-ronli-updated`](https://huggingface.co/datasets/alina0195/romteb-ronli-updated) @ `ba9c6aeca210cbf0aee0869140c60898d8713915` | [`alina0195/romteb-ronli`](https://huggingface.co/datasets/alina0195/romteb-ronli) @ `50a24a3d…` — **broken: curriculum in train, dropped Unrelated, 244-pair test. DELETE.** |
+| `RoNLIClassification` | Embed premise and hypothesis **separately**; LR on SentEval `[u, v, \|u-v\|, u*v]` (env `ROMTEB_RONLI_PROBE=3part` drops the product). 4 classes. Macro-F1. | Full original **train.json** (55,102). Validation is **not** scored and is **not** merged into test. | [`alina0195/romteb-ronli-updated`](https://huggingface.co/datasets/alina0195/romteb-ronli-updated) @ `ba9c6aeca210cbf0aee0869140c60898d8713915` | `alina0195/romteb-ronli` (broken splits; unpin done, Hub delete pending login) |
 
 ### Classification (reused MTEB, Romanian subset)
 
@@ -210,16 +214,18 @@ Clustering is catalogued but **skipped** by the default protocol.
 
 ## 4. Hugging Face cleanup list
 
-Listed under `alina0195` on 16 Dec 2026. **Do not delete until you confirm no old eval JSON still pins them.** Safe order: stop code from referencing → retag deprecated → delete.
+Listed under `alina0195` on 16 Dec 2026. Code no longer pins the broken copies.
+Hub **delete was blocked here** (no Hugging Face token in this environment).
+After `huggingface_hub.login()`, delete the repos below.
 
-### Delete (protocol says they are wrong or unused)
+### To delete (wrong protocol or unused)
 
 | Hub id | Why |
 |---|---|
 | `alina0195/romteb-ronli` | Broken splits (curriculum train, 3-class map, 244-pair test). Replaced by `romteb-ronli-updated`. |
 | `alina0195/romteb-red-v2-emotion` | Argmax single-label projection. Replaced by `romteb-red-v2-multilabel`. |
 
-### Delete (removed from the benchmark, leftover uploads)
+### To delete (removed from the benchmark, leftover uploads)
 
 These are not in `romteb/benchmark.py` / `_revisions.json`:
 
@@ -250,16 +256,16 @@ These are not in `romteb/benchmark.py` / `_revisions.json`:
 | `origin/fix/remove-k-shot` | Leave or delete the remote branch; do not merge `af70ac6`. |
 | Root `tasks/_revisions.json` | Duplicate of `romteb/tasks/_revisions.json`; keep one. |
 | `romteb/data_prep/prep_roabsa_archived.py` | Already deleted on the local branch. |
-| `run_benchmark.before_prediction_trunk.py` | Keep only if you still need the pre-trunk ablation. |
+| `run_benchmark.before_prediction_trunk.py` | Removed; unofficial ModernBERT trunk is not MTEB. |
 | Lab-only untracked: `data/`, `models/`, `eval_outputs/`, `wandb/`, `submit-*.sh` | Do not publish. |
 
 ---
 
-## 5. Suggested merge order
+## 5. Suggested merge order — status
 
 1. BM25 fix — **done** on local `main` and `local/prep-and-eval-updates`.
-2. Dataset prep + task classes for REDv2 multilabel, RoABSA `[sep]`, RoNLI original splits (this branch).
-3. Decide separately whether pooling / max length / ModernBERT prediction trunk belong in the official protocol.
-4. Then delete Hub leftovers in §4.
+2. Dataset prep + task classes for REDv2 multilabel, RoABSA `[sep]`, RoNLI original splits — **done** on this branch (and merged to local `main`).
+3. Encoder extras — **MTEB defaults** (checkpoint pooling and length; no prediction trunk).
+4. Hub leftovers in §4 — **unpinned in git**; Hub delete needs a logged-in token.
 
-After (2), `origin/main` still will not have the dataset-prep commits until you merge or open a PR from `local/prep-and-eval-updates`.
+GitHub `origin/main` still needs a push / PR if you want the remote to match.

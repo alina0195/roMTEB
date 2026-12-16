@@ -57,8 +57,8 @@ MODEL_PROMPTS: dict[str, dict[str, str]] = {
     "BAAI/bge-multilingual-gemma2": {QUERY: BGE_GEMMA2_QUERY_PROMPT},
     "romteb/bm25s-ro": {},
     # Phase-3 large comparison (results/phase3_large). Empty prefixes, identical
-    # for RoBERT-large and every RoModernBERT export. Mean pooling is forced
-    # separately (--pooling mean); these entries only pin the prefix.
+    # for RoBERT-large and every RoModernBERT export. Official eval uses
+    # checkpoint pooling (MTEB). These entries only pin an empty prefix.
     "readerbench/RoBERT-large": {},
     "readerbench/RoBERT-base": {},
     "/export/projects/nlp/users/alina_gheorghe/roMTEB/models/phase3_large/fwonly": {},

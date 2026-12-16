@@ -110,13 +110,19 @@ def _parser() -> argparse.ArgumentParser:
         "--pooling",
         choices=["default", "mean", "cls"],
         default="default",
-        help="SentenceTransformer pooling. 'mean' overwrites a CLS head.",
+        help=(
+            "Pooling override. Official protocol is 'default': use the "
+            "checkpoint's SentenceTransformer pooling (MTEB). mean/cls are ablations."
+        ),
     )
     parser.add_argument(
         "--max_seq_length",
         type=int,
         default=None,
-        help="Truncate inputs to this many tokens (SentenceTransformer).",
+        help=(
+            "Optional truncate override. Official protocol leaves the "
+            "checkpoint max_seq_length unchanged (MTEB)."
+        ),
     )
     return parser
 
